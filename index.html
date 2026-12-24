@@ -22777,6 +22777,157 @@ html.skin-v6.v6-public #v6Top .v6-title{padding-left:4px;}
     else if(a === 'sort'){ ui.sort = t.value; render(); }
   });
 })();
+/* ===== js/zoom-fit.js ===== */
+// [thứ-tự] nạp CUỐI (trước hub-quick-exit.js)
+/* ===== V5.55: BÙ MỨC THU PHÓNG (zoom 60–150%) CHO HỘP THOẠI VÀ CÁC NÚT NHỎ =====
+   Giao diện thu/phóng bằng `zoom` trên <html> nên: (a) đơn vị vh/dvh KHÔNG được bù → hộp thoại ở 150% cao hơn màn hình (nút Lưu/Đóng
+   tụt khỏi màn hình), ở 60–70% chỉ chiếm ~60% chiều cao; (b) nút nhỏ theo chữ (☰ chỉ còn 28px, ✕ còn 23px ở 70%).
+   Module này CHỈ thêm CSS (+ 1 biến CSS --ui-zoom và 2 lớp html.ui-shrunk / html.ui-grown); không đổi chức năng hay dữ liệu.
+   - Hộp thoại/lớp phủ: chiều cao tối đa = màn hình thật ở MỌI mức zoom (ở 100% không đổi gì).
+   - Thanh trên điện thoại: nút ☰ / 🔍 / đồng bộ giữ cỡ bấm ≥ 40px thật; thanh tab dưới ≥ 46px thật; thanh tự cao thêm cho vừa.
+   - Ngăn kéo ☰: bắt đầu DƯỚI hàng nút nên nút ☰ vẫn bấm được → bấm lại ☰ là đóng (bấm vùng tối cũng đóng như cũ).
+   - Nút ✕ của hộp thoại, ✕ xóa ô nhập, ◀ ▶ chọn tháng, đầu mục gập: cỡ bấm được bù theo zoom khi đang thu nhỏ.
+   Tắt khẩn cấp: localStorage v555_off=1 hoặc mở trang với ?v555=0. */
+(function(){
+  'use strict';
+  if(typeof document === 'undefined') return;
+  try{ if(localStorage.getItem('v555_off') === '1' || /[?&]v555=0\b/.test(location.search)) return; }catch(e){}
+  var root = document.documentElement;
+
+  /* --ui-zoom + lớp ui-shrunk / ui-grown: theo dõi mọi thay đổi zoom (A−/A+, khôi phục sau khi xuất PDF…) */
+  var lastZ = '';
+  function syncZoom(){
+    var z = parseFloat(root.style.zoom); if(!(z > 0)) z = 1;
+    var v = String(z); if(v === lastZ) return;
+    lastZ = v; root.style.setProperty('--ui-zoom', v);
+    root.classList.toggle('ui-shrunk', z < 0.999);
+    root.classList.toggle('ui-grown', z > 1.001);
+  }
+  try{ new MutationObserver(syncZoom).observe(root, { attributes: true, attributeFilter: ['style'] }); }catch(e){}
+  syncZoom();
+
+  var Z = 'var(--ui-zoom,1)';
+  var css =
+    /* ---- 1) Chiều cao hộp thoại / lớp phủ = màn hình thật ở mọi mức zoom ---- */
+    '.modal-bg > .modal{max-height:calc(100dvh / ' + Z + ' - 16px)!important;}' +
+    '.modal-bg > .modal.modal-max,#notCheckedModal .modal.nc-modal{height:calc(100dvh / ' + Z + ' - 16px)!important;}' +
+    '.modal div[style*="overflow-y:auto"][style*="max-height"]{max-height:calc(100dvh / ' + Z + ' - 190px)!important;}' +
+    '.sheet-overlay{height:calc(100dvh / ' + Z + ')!important;}' +
+    '#cmdBar .cmd-box{max-height:calc(82dvh / ' + Z + ')!important;}' +
+    '#cmdBar .cmd-web{max-height:calc(46dvh / ' + Z + ')!important;}' +
+    '#favPicker .fav-card{max-height:min(calc(86dvh / ' + Z + '),640px)!important;}' +
+    '.csv-viewer-modal{max-height:calc(92dvh / ' + Z + ')!important;}' +
+    '.pp-dd{max-height:min(calc(60dvh / ' + Z + '),440px)!important;}' +
+    '.overview-scroll{max-height:calc(70dvh / ' + Z + ')!important;}' +
+    '#journalTableExportArea{max-height:calc(100dvh / ' + Z + ' - 250px)!important;}' +
+
+    /* ---- 2) Thanh trên điện thoại (giao diện mới): nút & thanh tab giữ cỡ bấm khi thu nhỏ; ngăn kéo bắt đầu DƯỚI hàng nút ---- */
+    /* 2a) Điện thoại dọc / máy tính bảng nhỏ: thanh HAI hàng (hàng 1: ☰ + tiêu đề + nút; hàng 2: tab) */
+    '@media (max-width:899px) and (min-height:481px),(max-width:899px) and (orientation:portrait){' +
+      'html.skin-v6:not(.v6-public){' +
+        '--v6-r1:max(58px,calc(6px + 40px / ' + Z + '));--v6-tr:max(54px,calc(46px / ' + Z + '));--v6-top:calc(var(--v6-r1) + var(--v6-tr));}' +
+      'html.skin-v6:not(.v6-public) #v6Top .v6-circ,html.skin-v6:not(.v6-public) #v6Top .v6-search,html.skin-v6:not(.v6-public) #v6Top .v6-sync{' +
+        'width:max(42px,calc(40px / ' + Z + '))!important;height:max(42px,calc(40px / ' + Z + '))!important;}' +
+      'html.skin-v6:not(.v6-public) #v6Top .v6-tabs{height:var(--v6-tr)!important;}' +
+      'html.skin-v6:not(.v6-public) #v6Side{top:var(--v6-r1)!important;padding-top:12px!important;}' +
+      'html.skin-v6:not(.v6-public) #v6Back{inset:var(--v6-r1) 0 0 0!important;}' +
+    '}' +
+    /* 2b) Điện thoại xoay ngang: thanh MỘT hàng (cao 58px) — chỉ nới thêm khi thu nhỏ để nút ≥ 40px thật */
+    '@media (max-width:899px) and (max-height:480px) and (orientation:landscape){' +
+      'html.skin-v6:not(.v6-public){--v6-top:max(58px,calc(8px + 40px / ' + Z + '));}' +
+      'html.skin-v6:not(.v6-public) #v6Top .v6-circ,html.skin-v6:not(.v6-public) #v6Top .v6-search,html.skin-v6:not(.v6-public) #v6Top .v6-sync{' +
+        'width:max(40px,calc(40px / ' + Z + '))!important;height:max(40px,calc(40px / ' + Z + '))!important;}' +
+      'html.skin-v6:not(.v6-public) #v6Side{top:var(--v6-top)!important;padding-top:12px!important;}' +
+      'html.skin-v6:not(.v6-public) #v6Back{inset:var(--v6-top) 0 0 0!important;}' +
+    '}' +
+
+    /* ---- 3) Nút nhỏ: bù zoom khi đang thu nhỏ (ở 100% trở lên giữ nguyên) ---- */
+    'html.ui-shrunk .modal-x{width:max(34px,calc(40px / ' + Z + '))!important;height:max(34px,calc(40px / ' + Z + '))!important;}' +
+    'html.ui-shrunk .btn-clear-input{width:max(24px,min(calc(34px / ' + Z + '),40px))!important;height:max(24px,min(calc(34px / ' + Z + '),40px))!important;}' +
+    'html.ui-shrunk :is(#personalMonthPrev,#personalMonthNext,#ovPrevMonth,#ovNextMonth,#chartMonthPrev,#chartMonthNext,#jmPrev,#jmNext){' +
+      'min-width:calc(36px / ' + Z + ');min-height:calc(36px / ' + Z + ');}' +
+    'html.ui-shrunk :is(.fold-head,.accordion-toggle,.pm-toggle-head,.v6-sech){min-height:calc(34px / ' + Z + ');}' +
+    'html.ui-shrunk :is(.seg-btn,.cg-chip,.btn-edit-sm){min-height:calc(32px / ' + Z + ');}';
+  var st = document.createElement('style'); st.id = 'v555ZoomFitCss'; st.textContent = css;
+  document.head.appendChild(st);
+})();
+/* ===== js/hub-quick-exit.js ===== */
+// [thứ-tự] nạp CUỐI (sau group-view.js)
+/* ===== V5.55: THOÁT NHANH KHỎI HỘP "CÀI ĐẶT" (Giao diện / Sao lưu & đồng bộ) khi xoay ngang + thu nhỏ chữ =====
+   Vấn đề: giao diện thu nhỏ bằng `zoom` (60–150%) nên nút "✕ Đóng" nhỏ theo (74×34 → còn ~52×24 ở 70%), khó bấm; hộp cao 100dvh
+   không bù zoom nên hở một dải phía dưới; hộp phủ kín nên không có chỗ nào để bấm ra ngoài.
+   Cách xử lý (chỉ thêm, không đổi chức năng cũ; nút ✕ Đóng và phím Esc vẫn hoạt động như cũ):
+   1) Biến CSS --ui-zoom theo mức thu phóng hiện tại → kích thước vùng bấm được BÙ ngược zoom, luôn ≥ 44px thật.
+   2) Nút lớn "🏠 Về Trang chủ" đặt ở cột trái (dưới các mục) + nút "🏠 Trang chủ" cạnh ✕ Đóng ở đầu hộp: đóng hộp và về Trang chủ trong 1 chạm.
+   3) Hộp phủ kín chiều cao màn hình ở mọi mức zoom.
+   4) Cử chỉ/nút Back của điện thoại đóng hộp (thay vì thoát khỏi app).
+   Tắt khẩn cấp: localStorage v555_off=1 hoặc mở trang với ?v555=0. */
+(function(){
+  'use strict';
+  if(typeof document === 'undefined') return;
+  try{ if(localStorage.getItem('v555_off') === '1' || /[?&]v555=0\b/.test(location.search)) return; }catch(e){}
+  var hub = document.getElementById('settingsHub');
+  var nav = hub && hub.querySelector('.settings-hub-nav');
+  var head = hub && hub.querySelector('.settings-hub-head');
+  var closeBtn = document.getElementById('btnSettingsHubClose');
+  if(!hub || !nav || !head || !closeBtn) return;
+  var root = document.documentElement;
+
+  /* 1) Biến --ui-zoom do zoom-fit.js đặt (không có thì mặc định 1) */
+
+  /* 2) CSS: bù zoom cho vùng bấm + hộp phủ kín */
+  var st = document.createElement('style'); st.id = 'v555HubQuickCss';
+  st.textContent =
+    '.settings-hub{height:calc(100dvh / var(--ui-zoom,1))!important;}' +
+    '.settings-hub-head{gap:calc(8px / var(--ui-zoom,1));}' +
+    '.settings-hub-title{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+    '.settings-hub-close,.settings-hub-homebtn{display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;' +
+      'min-height:calc(44px / var(--ui-zoom,1));padding:0 calc(14px / var(--ui-zoom,1));font-size:15px;line-height:1;white-space:nowrap;}' +
+    '.settings-hub-close{min-width:calc(78px / var(--ui-zoom,1));}' +
+    '.settings-hub-homebtn{border:1px solid var(--line);background:var(--panel-soft);color:var(--ink);border-radius:10px;font-weight:700;cursor:pointer;}' +
+    '.settings-hub-home{width:100%;margin-top:auto;min-height:calc(56px / var(--ui-zoom,1));text-align:left;border:1px solid var(--amber);' +
+      'background:color-mix(in srgb,var(--amber) 14%,var(--card));color:var(--ink);border-radius:14px;padding:calc(10px / var(--ui-zoom,1)) 13px;cursor:pointer;font-size:15px;font-weight:800;flex:none;}' +
+    '.settings-hub-home small{display:block;font-size:12px;font-weight:500;color:var(--muted);margin-top:3px;line-height:1.3;}' +
+    '.settings-hub-home:active,.settings-hub-homebtn:active{transform:scale(.98);}' +
+    '@media(max-width:700px){.settings-hub-nav .settings-hub-home{grid-column:1 / -1;margin-top:0;min-height:calc(48px / var(--ui-zoom,1));}.settings-hub-home small{display:none;}}' +
+    '@media(max-width:520px){.settings-hub-homebtn .lbl{display:none;}.settings-hub-homebtn{min-width:calc(48px / var(--ui-zoom,1));}}';
+  document.head.appendChild(st);
+
+  /* 3) Nút về Trang chủ */
+  function homeTab(){
+    var adm = (typeof isAdminV4 !== 'undefined' && isAdminV4) && !document.body.classList.contains('public-mode');
+    return (adm && root.classList.contains('skin-v6') && document.getElementById('tab-home')) ? 'home' : 'personal';
+  }
+  function goHome(){
+    try{ if(typeof window.__closeSettingsHub === 'function') window.__closeSettingsHub(); else closeBtn.click(); }catch(e){}
+    try{ if(typeof switchTab === 'function') switchTab(homeTab()); }catch(e){}
+    try{ window.scrollTo({ top: 0, behavior: 'instant' }); }catch(e){}
+  }
+  var big = document.createElement('button'); big.type = 'button'; big.className = 'settings-hub-home'; big.id = 'btnSettingsHubHome';
+  big.innerHTML = '🏠 Về Trang chủ<small>Đóng Cài đặt và về màn hình chính</small>';
+  nav.appendChild(big); big.addEventListener('click', goHome);
+  var small = document.createElement('button'); small.type = 'button'; small.className = 'settings-hub-homebtn'; small.id = 'btnSettingsHubHome2';
+  small.setAttribute('aria-label', 'Về Trang chủ'); small.innerHTML = '🏠<span class="lbl"> Trang chủ</span>';
+  head.insertBefore(small, closeBtn); small.addEventListener('click', goHome);
+
+  /* 4) Nút/cử chỉ Back của điện thoại đóng hộp (hộp mở → thêm 1 mục lịch sử; đóng bằng cách nào cũng dọn lại mục đó) */
+  var pushed = false, skipPop = false;
+  function isShown(){ return hub.classList.contains('show'); }
+  function onShowChange(){
+    try{
+      if(isShown() && !pushed){ history.pushState({ v555Hub: 1 }, ''); pushed = true; }
+      else if(!isShown() && pushed){ pushed = false; skipPop = true; history.back(); }
+    }catch(e){ pushed = false; skipPop = false; }
+  }
+  try{ new MutationObserver(onShowChange).observe(hub, { attributes: true, attributeFilter: ['class'] }); }catch(e){}
+  window.addEventListener('popstate', function(){
+    if(skipPop){ skipPop = false; return; }
+    if(pushed && isShown()){
+      pushed = false;   // mục lịch sử đã bị lấy đi rồi → chỉ cần đóng hộp
+      try{ if(typeof window.__closeSettingsHub === 'function') window.__closeSettingsHub(); else closeBtn.click(); }catch(e){}
+    }
+  });
+})();
 </script>
 
 
