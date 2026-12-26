@@ -13,12 +13,12 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
-<title>Chấm Công Theo Công Đoạn — V5.55</title>
+<title>Chấm Công Theo Công Đoạn — V5.59</title>
 <script>
 /* V5.1 — HỘP ĐEN: ghi lỗi sớm nhất có thể (trước cả khi tải thư viện). KHÔNG ghi mật khẩu/khóa/tên nhân viên/nội dung phản hồi. */
 (function(){
   'use strict';
-  window.APP_VERSION = 'V5.55'; window.APP_BUILD = '20/12/2026';
+  window.APP_VERSION = 'V5.59'; window.APP_BUILD = '20/12/2026';
   var KEY = 'v4_blackbox', MAXN = 100, CAP = 100000, crumbs = [];
   function load(){ try{ var a = JSON.parse(localStorage.getItem(KEY)||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
   function save(a){ try{ var s = JSON.stringify(a); while(s.length > CAP && a.length > 1){ a.shift(); s = JSON.stringify(a); } localStorage.setItem(KEY, s); }catch(e){} }
@@ -4031,7 +4031,48 @@ function safeRun(fn, label){
   }
 }
 
-function set_EMPLOYEES(v) { EMPLOYEES = v; return v; }   // ES Modules không cho file khác gán trực tiếp vào biến import → dùng hàm gán
+/* Mã chỉ có số (thiếu chữ Z) → mã đúng Z + 4 số (VD: 0001 → Z0001) nếu danh sách có người đó.
+   Dữ liệu cũ được chuyển tự động khi mở app (không mất lượt chấm). */
+function canonicalCode(c){
+  const k = String(c == null ? '' : c).trim();
+  if(!/^\d+$/.test(k)) return k;
+  const want = ('Z' + k.padStart(4,'0')).toUpperCase();
+  const hit = (EMPLOYEES||[]).find(e => String(e.code).trim().toUpperCase() === want)
+           || DEFAULT_EMPLOYEES.find(e => String(e.code).trim().toUpperCase() === want);
+  return hit ? hit.code : k;
+}
+function migrateCodeAliases(recs){
+  if(!Array.isArray(recs)) return recs;
+  const out = [];
+  const seen = new Set();
+  recs.forEach(r => {
+    if(!r) return;
+    const code = canonicalCode(r.code);
+    if(code !== String(r.code == null ? '' : r.code).trim()){
+      const emp = (EMPLOYEES||[]).find(x => x.code === code) || DEFAULT_EMPLOYEES.find(x => x.code === code);
+      r = Object.assign({}, r, { code: code }, emp ? { short: emp.short, full: emp.full } : {});
+    }
+    const key = [code, r.date, r.shift].join('|');
+    if(r.date && seen.has(key)) return;   // cùng người, cùng ngày, cùng ca → giữ một dòng
+    seen.add(key);
+    out.push(r);
+  });
+  return out;
+}
+// Danh sách nhân viên: không trùng mã (không phân biệt hoa thường, bỏ khoảng trắng), bỏ mã nhập sai.
+function set_EMPLOYEES(v) {
+  const keyOf = e => String((e && e.code) || '').trim().toUpperCase();
+  const seen = new Set(); const arr = [];
+  (Array.isArray(v) ? v : []).forEach(e => {
+    if(e && /^\d+$/.test(String(e.code).trim()) && canonicalCode(e.code) !== String(e.code).trim()) return;   // mã thiếu Z đã có mã đúng → bỏ
+    const k = keyOf(e);
+    if(k && seen.has(k)) return;
+    if(k) seen.add(k);
+    arr.push(e);
+  });
+  EMPLOYEES = arr;
+  return EMPLOYEES;
+}   // ES Modules không cho file khác gán trực tiếp vào biến import → dùng hàm gán
 
 /* ===== js/smart-search.js ===== */
 // [thứ-tự] nạp ngay sau core.js — dùng normalize/escapeHtml của core; các module khác chỉ gọi lúc chạy.
@@ -4548,7 +4589,7 @@ function set_openLoginGate(v) { openLoginGate = v; return v; }   // ES Modules k
 
 // ================= LƯU TRỮ (dùng chung key localStorage với bản v1 để không mất dữ liệu cũ) =================
 function loadState(){
-  try{ const r = localStorage.getItem(LS_KEYS.records); if(r) state.records = JSON.parse(r); }catch(e){}
+  try{ const r = localStorage.getItem(LS_KEYS.records); if(r) state.records = migrateCodeAliases(JSON.parse(r)); }catch(e){}
   try{ const s = localStorage.getItem(LS_KEYS.stages); if(s) state.customStages = JSON.parse(s); }catch(e){}
   try{ const sh = localStorage.getItem(LS_KEYS.shifts); if(sh) state.customShifts = JSON.parse(sh); }catch(e){}
   rebuildShiftList();
@@ -4567,7 +4608,7 @@ function loadState(){
     if(state.customBatches.length) saveBatches();
   }
 }
-function saveRecords(){ try{ if(typeof dedupeCanonicalRecords==='function') state.records=dedupeCanonicalRecords(state.records); }catch(_){ } try{ if(window.v52Lock) v52Lock.before(); }catch(_){ } localStorage.setItem(LS_KEYS.records, JSON.stringify(state.records)); try{ if(window.v52Lock) v52Lock.after(); }catch(_){ } renderConflictPanel(); try{ aiWatchSchedule(); }catch(_){} }
+function saveRecords(){ try{ state.records = migrateCodeAliases(state.records); }catch(_){ } try{ if(typeof dedupeCanonicalRecords==='function') state.records=dedupeCanonicalRecords(state.records); }catch(_){ } try{ if(window.v52Lock) v52Lock.before(); }catch(_){ } localStorage.setItem(LS_KEYS.records, JSON.stringify(state.records)); try{ if(window.v52Lock) v52Lock.after(); }catch(_){ } renderConflictPanel(); try{ aiWatchSchedule(); }catch(_){} }
 function saveSettings(){ localStorage.setItem(LS_KEYS.settings, JSON.stringify(state.settings)); }
 
 // ================= CẢNH BÁO TRÙNG CA (1 người + 1 ngày + 1 CA nhưng bị gán 2 công đoạn khác nhau cùng lúc) =================
@@ -12699,6 +12740,12 @@ function addEmployee(code, short, full){
   return { ok:true, code, short, full };
 }
 
+// Đổi mã nhân viên: chuyển toàn bộ lượt chấm công đang dùng mã cũ sang mã mới (không mất dữ liệu).
+function renameEmployeeCode(oldCode, newCode){
+  if(oldCode===newCode) return;
+  (state.records||[]).forEach(r=>{ if(r.code===oldCode) r.code = newCode; });
+  if(typeof saveRecords==='function') saveRecords();
+}
 function removeEmployee(code){
   const idx = EMPLOYEES.findIndex(e=>e.code===code);
   if(idx>-1){
@@ -12855,7 +12902,7 @@ function buildAttendancePreview(rawRows){
   const preview = [];
   byPersonDay.forEach((time, key)=>{
     const [rawCode, date] = key.split('|');
-    const emp = EMPLOYEES.find(e=> e.code.toLowerCase()===rawCode.toLowerCase());
+    const emp = EMPLOYEES.find(e=> e.code.toLowerCase()===canonicalCode(rawCode).toLowerCase());
     const shift = guessShiftFromTime(time);
     preview.push({ rawCode, date, time, shift, emp, include: !!emp });
   });
@@ -13008,6 +13055,41 @@ function exportEmployeeCSV(){
   URL.revokeObjectURL(url);
 }
 
+let empEditingCode = null;   // đang sửa nhân viên có mã này (null = đang thêm mới)
+function startEditEmployee(code){
+  const e = EMPLOYEES.find(x=>x.code===code); if(!e) return;
+  empEditingCode = code;
+  document.getElementById('empManageNewCode').value = e.code;
+  document.getElementById('empManageNewShort').value = e.short || '';
+  document.getElementById('empManageNewFull').value = e.full || '';
+  const btn = document.getElementById('btnEmpManageAdd');
+  btn.textContent = '💾 Lưu sửa';
+  document.getElementById('empManageNewCode').focus();
+}
+function cancelEditEmployee(){
+  empEditingCode = null;
+  ['empManageNewCode','empManageNewShort','empManageNewFull'].forEach(id=>{ document.getElementById(id).value=''; });
+  document.getElementById('btnEmpManageAdd').textContent = 'Thêm';
+}
+function saveEditEmployee(){
+  const code = (document.getElementById('empManageNewCode').value||'').trim();
+  const short = (document.getElementById('empManageNewShort').value||'').trim();
+  const full = (document.getElementById('empManageNewFull').value||'').trim();
+  const cur = EMPLOYEES.find(x=>x.code===empEditingCode);
+  if(!cur){ cancelEditEmployee(); return; }
+  if(!code){ customAlert('❌ Mã nhân viên không được để trống'); return; }
+  if(!short && !full){ customAlert('❌ Nhập ít nhất Tên tắt hoặc Họ tên'); return; }
+  const clash = EMPLOYEES.find(x=>x!==cur && String(x.code).trim().toUpperCase()===code.toUpperCase());
+  if(clash){ customAlert('❌ Mã "'+code+'" đã thuộc về người khác'); return; }
+  const oldCode = cur.code;
+  cur.code = code; cur.short = short || full; cur.full = full || short;
+  if(oldCode !== code) renameEmployeeCode(oldCode, code);
+  refreshAllAfterEmployeeChange();
+  logActivity(`✏️ Sửa nhân viên: ${oldCode} → ${code} (${cur.short})`);
+  showToast('✅ Đã lưu thay đổi');
+  cancelEditEmployee();
+  renderEmpManageList();
+}
 function renderEmpManageList(){
   const q = normalize((document.getElementById('empManageSearch').value||'').trim());
   const listEl = document.getElementById('empManageList');
@@ -13017,8 +13099,12 @@ function renderEmpManageList(){
     <div class="row" style="align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;">
       <span class="mono" style="min-width:60px;color:var(--muted);font-size:12px;">${e.code}</span>
       <span style="flex:1;font-size:13px;"><b>${e.short}</b> <span style="color:var(--muted);">— ${e.full}</span></span>
+      <button type="button" class="btn" data-edit-emp="${e.code}" style="padding:4px 8px;">✏️ Sửa</button>
       <button type="button" class="btn-danger-sm" data-del-emp="${e.code}" style="padding:4px 8px;">🗑</button>
     </div>`).join('') || '<p class="sub">Không tìm thấy nhân viên nào.</p>';
+  listEl.querySelectorAll('[data-edit-emp]').forEach(btn=>{
+    btn.addEventListener('click', ()=> startEditEmployee(btn.dataset.editEmp));
+  });
   listEl.querySelectorAll('[data-del-emp]').forEach(btn=>{
     btn.addEventListener('click', async ()=>{
       const code = btn.dataset.delEmp;
@@ -13040,6 +13126,7 @@ document.getElementById('btnCloseEmpManage').addEventListener('click', ()=>{
 });
 document.getElementById('empManageSearch').addEventListener('input', renderEmpManageList);
 document.getElementById('btnEmpManageAdd').addEventListener('click', ()=>{
+  if(empEditingCode){ saveEditEmployee(); return; }
   const code = document.getElementById('empManageNewCode').value;
   const short = document.getElementById('empManageNewShort').value;
   const full = document.getElementById('empManageNewFull').value;
